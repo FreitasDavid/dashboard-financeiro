@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Financeiro Elite</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+    margin:0;
+    font-family: Arial;
+    background:#0d1117;
+    color:#fff;
+}
+
+.container {
+    padding:20px;
+}
+
+.kpis {
+    display:flex;
+    gap:15px;
+    margin-bottom:20px;
+}
+
+.card {
+    flex:1;
+    background:#161b22;
+    padding:20px;
+    border-radius:10px;
+    text-align:center;
+}
+
+.chart {
+    background:#161b22;
+    padding:20px;
+    margin-top:20px;
+    border-radius:10px;
+}
+
+button {
+    background:#2ea043;
+    border:none;
+    padding:10px;
+    color:#fff;
+    border-radius:5px;
+    cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h2>Dashboard Financeiro</h2>
+<button onclick="loadData()">Atualizar Dados</button>
+<p id="status"></p>
+
+<div class="kpis">
+<div class="card"><h3>Receita Total</h3><p id="total">0</p></div>
+<div class="card"><h3>Recebidos</h3><p id="recebidos">0</p></div>
+<div class="card"><h3>Inadimplência</h3><p id="inad">0</p></div>
+<div class="card"><h3>Ticket Médio</h3><p id="ticket">0</p></div>
+</div>
+
+<div class="chart">
+<canvas id="linha"></canvas>
+</div>
+
+<div class="chart">
+<canvas id="advogado"></canvas>
+</div>
+
+<div class="chart">
+<h3>Insights</h3>
+<p id="insights"></p>
+</div>
+
+</div>
+
+<script>
+
+// 🔴 COLE SEU CSV AQUI
+const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSnYr8ePPClUyRt3fV9Pj6gvPCafJOQ8QrBFwbBqzn8wgYTaW-cbNwvEInPgC2yBWA_QQukjaeApl3Q/pub?gid=611869412&single=true&output=csv";
+
+let dados = [];
+
+async function loadData(){
+    document.getElementById("status").innerText = "Carregando...";
+
+    try {
+        const res = await fetch(CSV_URL + "&t=" + new Date().getTime());
+        const text = await res.text();
+
+        dados = parseCSV(text);
+
+        if(dados.length === 0) throw "Sem dados";
+
+        calcularKPIs();
+        graficos();
+        gerarInsights();
+
+        document.getElementById("status").innerText =
+        "Atualizado em " + new Date().toLocaleTimeString();
+
+    } catch(e){
+        document.getElementById("status").innerText =
+        "Erro ao carregar dados.";
+        console.error(e);
+    }
+}
+
+function parseCSV(text){
+    const linhas = text.split("\n").filter(l => l.trim());
+    const sep = linhas[0].includes(";") ? ";" : ",";
+
+    const headers = linhas[0]
+        .split(sep)
+        .map(h => h.trim().toLowerCase());
+
+    return linhas.slice(1).map(l => {
+        const valores = l.split(sep);
+        let obj = {};
+
+        headers.forEach((h,i)=>{
+            let v = (valores[i] || "").trim();
+
+            if(h.includes("valor")){
+                v = v.replace(/\./g,"").replace(",",".");
+                v = parseFloat(v) || 0;
+            }
+
+            obj[h] = v;
+        });
+
+        return obj;
+    });
+}
+
+function calcularKPIs(){
+    let total = 0;
+    let recebidos = 0;
+    let inad = 0;
+
+    dados.forEach(d=>{
+        const v = Number(d.valor || 0);
+        total += v;
+
+        if((d.status || "").toLowerCase().includes("pago")){
+            recebidos += v;
+        }
+
+        if((d.status || "").toLowerCase().includes("atras")){
+            inad += v;
+        }
+    });
+
+    const ticket = total / dados.length || 0;
+
+    document.getElementById("total").innerText = format(total);
+    document.getElementById("recebidos").innerText = format(recebidos);
+    document.getElementById("inad").innerText = format(inad);
+    document.getElementById("ticket").innerText = format(ticket);
+}
+
+function graficos(){
+
+    // Receita por mês
+    const meses = {};
+    dados.forEach(d=>{
+        let mes = d["competência"] || "Outros";
+        meses[mes] = (meses[mes] || 0) + d.valor;
+    });
+
+    new Chart(document.getElementById("linha"),{
+        type:"line",
+        data:{
+            labels:Object.keys(meses),
+            datasets:[{label:"Receita", data:Object.values(meses)}]
+        }
+    });
+
+    // Receita por advogado
+    const adv = {};
+    dados.forEach(d=>{
+        let a = d.advogado || "N/A";
+        adv[a] = (adv[a] || 0) + d.valor;
+    });
+
+    new Chart(document.getElementById("advogado"),{
+        type:"bar",
+        data:{
+            labels:Object.keys(adv),
+            datasets:[{label:"Advogados", data:Object.values(adv)}]
+        }
+    });
+}
+
+function gerarInsights(){
+
+    let adv = {};
+
+    dados.forEach(d=>{
+        adv[d.advogado] = (adv[d.advogado] || 0) + d.valor;
+    });
+
+    let top = Object.entries(adv).sort((a,b)=>b[1]-a[1])[0];
+
+    document.getElementById("insights").innerText =
+    `Top advogado: ${top[0]} com ${format(top[1])}`;
+}
+
+function format(v){
+    return v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+}
+
+loadData();
+
+</script>
+</body>
+</html>
